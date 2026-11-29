@@ -45,7 +45,7 @@ Instead of relying on a single LLM provider, OMNICREW uses a 3-tier resilient ro
 </tr>
 <tr>
 <td>Frontend</td>
-<td>React 19, Vite, TypeScript, Framer Motion</td>
+<td>React 18, Vite, TypeScript</td>
 </tr>
 <tr>
 <td>Data Layer</td>
@@ -91,7 +91,7 @@ This repository includes production-grade, enterprise-level architectural implem
 ┌─────────────────────────────────────────────────────────────────┐
 │                         User Interface                           │
 │ ┌─────────────────────────────────────────────────────────────┐ │
-│               React 19 + Vite + Framer Motion (Vercel)         │ │
+│               React 18 + Vite + TypeScript (Vercel)            │ │
 │  • Real-time LogViewer • Pipeline Graph • Expandable Data Grid │ │
 └───────────────────────────────────┬─────────────────────────────┘
                                     ↓ (REST / WebSocket)

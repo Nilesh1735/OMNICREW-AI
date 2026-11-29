@@ -1,209 +1,302 @@
-import { PasswordInput } from "./PasswordInput";
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import { ArrowUpRight, CircleAlert, LoaderCircle } from 'lucide-react';
+import { PasswordInput } from './PasswordInput';
+import PipelineGraph from './PipelineGraph';
+import ThemeToggle from './ThemeToggle';
+import { Brand } from './AppHeader';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
-import CanvasBackground from './CanvasBackground';
+import { API_BASE_URL, REPO_URL } from '../config';
+import type { AgentLog } from '../types';
 
-// Dynamic API URL for deployment
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+type Mode = 'login' | 'signup';
+
+const STEPS = [
+  {
+    title: 'Research',
+    body: 'The researcher searches for relevant pages and reads them. Pages that only render with JavaScript are fetched through Jina Reader.',
+  },
+  {
+    title: 'Extract',
+    body: 'The analyst turns the page text into a JSON record with the fields your request implies, such as founders, pricing or a contact email.',
+  },
+  {
+    title: 'Validate and save',
+    body: 'The manager checks the output against the schema. Valid records are saved to your workspace and show up on the dashboard.',
+  },
+];
+
+const FEATURES = [
+  {
+    title: 'Model fallback',
+    body: 'Runs start on DeepSeek. If a provider errors or rate-limits, the crew is rebuilt on Mistral, then on Gemini.',
+  },
+  {
+    title: 'Cached repeats',
+    body: 'Sending the same request again within an hour returns the cached result instead of calling a model.',
+  },
+  {
+    title: 'Flexible records',
+    body: 'Fields live in a JSON payload, so a company lookup and a research-paper lookup can share one table.',
+  },
+  {
+    title: 'Live trace',
+    body: 'Each agent step streams to the dashboard while the run is in progress. Finished records export to CSV.',
+  },
+];
+
+// Sample events that drive the real pipeline component in the preview below.
+const PREVIEW_LOGS: AgentLog[] = [
+  { agent_name: 'System', action: 'Executing Crew', thought_process: null },
+  { agent_name: 'System', action: 'LLM Routing', thought_process: 'Engaging AI engine: DeepSeek' },
+  { agent_name: 'System', action: 'LLM Fallback', thought_process: null },
+  { agent_name: 'System', action: 'LLM Routing', thought_process: 'Engaging AI engine: Mistral AI' },
+];
 
 const AuthScreen: React.FC = () => {
   const { login } = useAuth();
   const { showToast } = useToast();
-  
-  const [isLogin, setIsLogin] = useState(true);
+
+  const [mode, setMode] = useState<Mode>('login');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
+  const isLogin = mode === 'login';
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    setErrorMessage(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
     setIsLoading(true);
 
-    const endpoint = isLogin ? `${API_BASE_URL}/api/auth/login` : `${API_BASE_URL}/api/auth/signup`;
-    
-    const payload = isLogin 
-      ? { login_id: email, password } 
-      : { username, email, password };
+    const endpoint = `${API_BASE_URL}/api/auth/${isLogin ? 'login' : 'signup'}`;
+    const payload = isLogin ? { login_id: email, password } : { username, email, password };
 
     try {
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(payload),
       });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || 'Authentication failed');
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Authentication failed.');
 
       if (isLogin) {
-        // PASS THE REAL TOKEN TO THE LOGIN FUNCTION
         login(data.token);
-        showToast('Access granted. Welcome back.', 'success');
       } else {
-        showToast('Account created successfully. Please log in.', 'success');
-        setIsLogin(true);
+        showToast('Account created. Sign in to continue.', 'success');
+        setMode('login');
         setPassword('');
         setUsername('');
       }
-    } catch (err: any) {
-      setErrorMessage(err.message);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Authentication failed.';
+      setErrorMessage(
+        message === 'Failed to fetch' ? `Can't reach the server at ${API_BASE_URL}. Is the backend running?` : message,
+      );
     } finally {
       setIsLoading(false);
     }
   };
 
+  const submitLabel = isLoading
+    ? isLogin
+      ? 'Signing in…'
+      : 'Creating account…'
+    : isLogin
+      ? 'Sign in'
+      : 'Create account';
+
   return (
-    <div className="auth-overlay">
-      <CanvasBackground />
-      <div className="landing-nav">
-        <div className="nav-brand">OmniCrew<span>AI</span></div>
-      </div>
+    <div className="shell">
+      <a className="skip-link" href="#auth">
+        Skip to sign in
+      </a>
 
-      <div className="landing-content">
-        
-        <motion.div 
-          className="hero-section"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.1 }}
-        >
-          <h1 className="hero-title glitch-text" data-text="Autonomous Web Agents.">
-            Autonomous Web Agents.<br /><span className="text-red">Own Your Pipeline.</span> No Meters.
-          </h1>
-          <p className="hero-subtitle">
-            A complete web extraction crew powered by a resilient 3-tier LLM fallback architecture. No single-point API failures. Just autonomous, structured data enrichment.
-          </p>
-          
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.5rem', marginTop: '2rem' }}>
-            <span style={{ fontSize: '0.7rem', color: '#86868b', textTransform: 'uppercase', letterSpacing: '1px' }}>Powered By</span>
-            <div style={{ display: 'flex', gap: '2rem', alignItems: 'center', opacity: 0.9 }}>
-              <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#4D6BFE' }}>DeepSeek</span>
-              <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#ff7000' }}>Mistral AI</span>
-              <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#4285F4' }}>Google Gemini</span>
-              <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#ffffff' }}>CrewAI</span>
-            </div>
+      <header className="app-header">
+        <div className="container app-header-inner">
+          <Brand />
+          <div className="header-actions">
+            <a className="btn btn-ghost" href={REPO_URL} target="_blank" rel="noopener noreferrer">
+              GitHub
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </a>
+            <ThemeToggle />
           </div>
-        </motion.div>
+        </div>
+      </header>
 
-        <motion.div 
-          className="problem-section"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.3 }}
-        >
-          <div className="section-label">[01] The Problem</div>
-          <h2 className="section-heading">You don't own your scraping pipeline. And you're being metered.</h2>
-          <div className="problem-grid">
-            <div className="problem-card">
-              <div className="card-label">Vendor Lock-in</div>
-              <p>They host the LLM. They host the parser. If their API goes down, your data flow stops.</p>
-            </div>
-            <div className="problem-card">
-              <div className="card-label">Artificial Scarcity</div>
-              <p>They charge you per 1,000 requests. You hesitate to run agent loops because it costs tokens.</p>
-            </div>
-            <div className="problem-card">
-              <div className="card-label">Rigid Schemas</div>
-              <p>Standard scrapers break when DOM changes. You spend hours maintaining CSS selectors.</p>
-            </div>
+      <main>
+        <div className="container hero">
+          <div>
+            <p className="eyebrow rise">Multi-agent web extraction</p>
+            <h1 className="display rise rise-1">
+              Ask for data in plain English. <span className="display-muted">Get back structured records.</span>
+            </h1>
+            <p className="lead rise rise-2">
+              OmniCrew sends a small crew of agents to the web. A researcher finds and reads the pages, an analyst
+              pulls out the fields you asked for, and a manager checks the result before it is saved.
+            </p>
+            <dl className="facts rise rise-3">
+              <div>
+                <dt>Agents</dt>
+                <dd>CrewAI</dd>
+              </div>
+              <div>
+                <dt>Models</dt>
+                <dd>DeepSeek, Mistral, Gemini</dd>
+              </div>
+              <div>
+                <dt>Backend</dt>
+                <dd>FastAPI, Redis, MySQL</dd>
+              </div>
+            </dl>
           </div>
-        </motion.div>
 
-        <motion.div 
-          className="solution-section"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.5 }}
-        >
-          <div className="section-label">[02] The Solution</div>
-          <h2 className="section-heading">Everything routed. Own your AI.</h2>
-          <p className="solution-text">
-            OmniCrew AI is a closed-loop multi-agent system. The Researcher scrapes, the Analyst extracts, the Manager validates. If a primary LLM provider fails or rate-limits, the pipeline automatically reroutes through DeepSeek, Mistral, and Gemini. 99.9% uptime.
-          </p>
-        </motion.div>
+          <section id="auth" className="panel auth-panel rise rise-2" aria-labelledby="auth-title">
+            <h2 id="auth-title" className="auth-title">
+              {isLogin ? 'Sign in to OmniCrew' : 'Create your account'}
+            </h2>
+            <p className="auth-sub">
+              {isLogin ? 'Pick up where your last run left off.' : 'Your runs and records stay in your own workspace.'}
+            </p>
 
-        <motion.div 
-          className="stats-strip"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.7 }}
-        >
-          <div className="stat-box">
-            <span className="stat-label">Latency</span>
-            <span className="stat-value">&lt;50ms</span>
-            <span className="stat-note">Redis-cached query response</span>
-          </div>
-          <div className="stat-box">
-            <span className="stat-label">Cost / Token</span>
-            <span className="stat-value">$0.00</span>
-            <span className="stat-note">MD5 caching for duplicate queries</span>
-          </div>
-          <div className="stat-box">
-            <span className="stat-label">Schema</span>
-            <span className="stat-value">100%</span>
-            <span className="stat-note">Domain-agnostic dynamic JSON</span>
-          </div>
-        </motion.div>
-
-        <motion.div 
-          className="auth-terminal"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5, delay: 0.9 }}
-          style={{ 
-            backgroundColor: 'rgba(20, 20, 20, 0.8)', 
-            backdropFilter: 'blur(12px)', 
-            border: '1px solid rgba(255, 255, 255, 0.1)' 
-          }}
-        >
-          <div className="terminal-header">
-            <span className="terminal-dots"><span></span><span></span><span></span></span>
-            <span className="terminal-title">omnicrew://access</span>
-          </div>
-          
-          <div className="auth-card-content">
-            <div className="auth-tabs">
-              <button className={`auth-tab ${isLogin ? 'active' : ''}`} onClick={() => { setIsLogin(true); setErrorMessage(null); }}>
-                $ login
+            <div className="segmented" role="group" aria-label="Account">
+              <button type="button" aria-pressed={isLogin} onClick={() => switchMode('login')}>
+                Sign in
               </button>
-              <button className={`auth-tab ${!isLogin ? 'active' : ''}`} onClick={() => { setIsLogin(false); setErrorMessage(null); }}>
-                $ signup
+              <button type="button" aria-pressed={!isLogin} onClick={() => switchMode('signup')}>
+                Create account
               </button>
             </div>
 
-            {errorMessage && <div className="error-banner">{errorMessage}</div>}
-
-            <form onSubmit={handleSubmit} className="auth-form">
-              {!isLogin && (
-                <div className="input-group">
-                  <label>[01] Username</label>
-                  <input type="text" value={username} onChange={(e) => setUsername(e.target.value)} placeholder="agent_smith" required />
+            <form onSubmit={handleSubmit} className="form">
+              {errorMessage && (
+                <div className="notice notice-error" role="alert">
+                  <CircleAlert size={15} aria-hidden="true" />
+                  <span>{errorMessage}</span>
                 </div>
               )}
-              <div className="input-group">
-                <label>[{isLogin ? '01' : '02'}] {isLogin ? 'Email or Username' : 'Email'}</label>
-                <input type="text" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="admin@omnicrew.ai" required />
+
+              {!isLogin && (
+                <div className="field">
+                  <label className="field-label" htmlFor="auth-username">
+                    Username
+                  </label>
+                  <input
+                    id="auth-username"
+                    className="input"
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    autoComplete="username"
+                    required
+                  />
+                </div>
+              )}
+
+              <div className="field">
+                <label className="field-label" htmlFor="auth-email">
+                  {isLogin ? 'Email or username' : 'Email'}
+                </label>
+                <input
+                  id="auth-email"
+                  className="input"
+                  type={isLogin ? 'text' : 'email'}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete={isLogin ? 'username' : 'email'}
+                  placeholder="you@company.com"
+                  required
+                />
               </div>
-              <div className="input-group">
-                <label>[{isLogin ? '02' : '03'}] Password</label>
-                <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••••••" required />
+
+              <div className="field">
+                <label className="field-label" htmlFor="auth-password">
+                  Password
+                </label>
+                <PasswordInput
+                  id="auth-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={isLogin ? 'current-password' : 'new-password'}
+                  required
+                />
               </div>
-              <button type="submit" className="start-btn auth-submit-btn" disabled={isLoading}>
-                {isLoading ? 'PROCESSING...' : (isLogin ? 'ACCESS_TERMINAL' : 'CREATE_ACCOUNT')}
+
+              <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={isLoading}>
+                {isLoading && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
+                {submitLabel}
               </button>
             </form>
-          </div>
-        </motion.div>
-
-        <div className="landing-footer">
-          <p>Built for scale. Powered by resilient LLM routing and autonomous agents.</p>
+          </section>
         </div>
-      </div>
+
+        <section className="container section" aria-labelledby="how-title">
+          <div className="section-head">
+            <h2 id="how-title" className="section-title">
+              How a run works
+            </h2>
+            <p className="section-lead">One request, three agents, one validated record.</p>
+          </div>
+
+          <figure className="panel preview">
+            <div className="panel-head">
+              <span className="panel-title">Pipeline</span>
+              <span className="status" data-state="running">
+                <span className="status-dot" aria-hidden="true" />
+                Running
+              </span>
+            </div>
+            <PipelineGraph logs={PREVIEW_LOGS} runState="running" />
+            <figcaption className="preview-caption">
+              Example of the dashboard during a run: DeepSeek failed, so the crew moved on to Mistral.
+            </figcaption>
+          </figure>
+
+          <ol className="steps">
+            {STEPS.map((step, i) => (
+              <li key={step.title} className="step">
+                <span className="step-index" aria-hidden="true">
+                  {String(i + 1).padStart(2, '0')}
+                </span>
+                <h3>{step.title}</h3>
+                <p>{step.body}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        <section className="container section" aria-labelledby="built-title">
+          <div className="section-head">
+            <h2 id="built-title" className="section-title">
+              Built to finish the run
+            </h2>
+            <p className="section-lead">What keeps a run going when a page or a provider misbehaves.</p>
+          </div>
+          <div className="features">
+            {FEATURES.map((feature) => (
+              <div key={feature.title} className="feature">
+                <h3>{feature.title}</h3>
+                <p>{feature.body}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      <footer className="site-footer">
+        <div className="container">
+          <span>OmniCrew AI · Built with CrewAI, FastAPI and React</span>
+        </div>
+      </footer>
     </div>
   );
 };

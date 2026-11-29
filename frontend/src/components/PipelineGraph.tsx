@@ -1,56 +1,143 @@
-import React, { useMemo } from 'react';
-import ReactFlow, { Background, Controls, Node, Edge } from 'reactflow';
-import 'reactflow/dist/style.css';
-import { AgentLog } from '../types';
+import React, { useId, useMemo } from 'react';
+import { Check, ChevronRight, X } from 'lucide-react';
+import type { AgentLog, RunState } from '../types';
+
+type StageState = 'pending' | 'active' | 'done' | 'failed';
+type ModelState = 'idle' | 'active' | 'used' | 'failed';
 
 interface PipelineGraphProps {
   logs: AgentLog[];
-  isProcessing: boolean;
+  runState: RunState;
 }
 
-const PipelineGraph: React.FC<PipelineGraphProps> = ({ logs, isProcessing }) => {
-  const lastLog = logs.length > 0 ? logs[logs.length - 1] : null;
-  
-  const isResearcherActive = isProcessing && lastLog?.agent_name === 'System' && lastLog?.action.includes('Executing');
-  const isAnalystActive = isProcessing && lastLog?.agent_name === 'Manager' && lastLog?.action.includes('Validation');
-  
-  // Hardcoded LLM tracking logic for DeepSeek -> Mistral -> Gemini
-  const isDeepSeekActive = logs.some(l => l.thought_process?.toLowerCase().includes('deepseek') && l.action === 'LLM Routing');
-  const isDeepSeekFailed = logs.some(l => l.action === 'LLM Fallback') && logs.some(l => l.thought_process?.toLowerCase().includes('deepseek'));
-  
-  const isMistralActive = logs.some(l => l.thought_process?.toLowerCase().includes('mistral') && l.action === 'LLM Routing');
-  const isMistralFailed = logs.some(l => l.action === 'LLM Fallback') && logs.some(l => l.thought_process?.toLowerCase().includes('mistral'));
-  
-  const isGeminiActive = logs.some(l => l.thought_process?.toLowerCase().includes('gemini') && l.action === 'LLM Routing');
+const STAGES = [
+  { id: 'request', name: 'Request', desc: 'Prompt queued for the crew' },
+  { id: 'crew', name: 'Research & extract', desc: 'Researcher reads pages, analyst pulls fields' },
+  { id: 'validate', name: 'Validate', desc: 'Manager checks the JSON schema' },
+  { id: 'save', name: 'Save', desc: 'Record written to your workspace' },
+] as const;
 
-  const nodes: Node[] = useMemo(() => [
-    { id: '1', data: { label: 'Autonomous_Prompt' }, position: { x: 0, y: 100 }, className: 'custom-node' },
-    { id: '2', data: { label: 'Web_Researcher' }, position: { x: 250, y: 100 }, className: `custom-node ${isResearcherActive ? 'node-breathing' : ''}` },
-    { id: '3', data: { label: 'Extraction_Analyst' }, position: { x: 500, y: 100 }, className: `custom-node ${isAnalystActive ? 'node-breathing' : ''}` },
-    { id: '4', data: { label: 'Dynamic_DB' }, position: { x: 750, y: 100 }, className: 'custom-node' },
-    { id: '5', data: { label: 'DeepSeek' }, position: { x: 350, y: -50 }, className: `custom-node llm-node ${isDeepSeekActive ? 'node-breathing' : ''} ${isDeepSeekFailed ? 'node-failed' : ''}` },
-    { id: '6', data: { label: 'Mistral AI' }, position: { x: 500, y: -50 }, className: `custom-node llm-node ${isMistralActive ? 'node-breathing' : ''} ${isMistralFailed ? 'node-failed' : ''}` },
-    { id: '7', data: { label: 'Gemini' }, position: { x: 650, y: -50 }, className: `custom-node llm-node ${isGeminiActive ? 'node-breathing' : ''}` },
-  ], [isResearcherActive, isAnalystActive, isDeepSeekActive, isDeepSeekFailed, isMistralActive, isMistralFailed, isGeminiActive]);
+const MODELS = [
+  { id: 'deepseek', name: 'DeepSeek', tier: '1' },
+  { id: 'mistral', name: 'Mistral', tier: '2' },
+  { id: 'gemini', name: 'Gemini', tier: '3' },
+] as const;
 
-  const edges: Edge[] = useMemo(() => [
-    { id: 'e1-2', source: '1', target: '2', animated: isProcessing, className: 'custom-edge' },
-    { id: 'e2-3', source: '2', target: '3', animated: isResearcherActive, className: 'custom-edge' },
-    { id: 'e3-4', source: '3', target: '4', animated: isAnalystActive, className: 'custom-edge' },
-    { id: 'e2-5', source: '2', target: '5', animated: isDeepSeekActive, className: 'custom-edge' },
-    { id: 'e5-6', source: '5', target: '6', animated: isDeepSeekFailed, className: 'custom-edge' },
-    { id: 'e6-7', source: '6', target: '7', animated: isMistralFailed, className: 'custom-edge' },
-    { id: 'e5-3', source: '5', target: '3', animated: isDeepSeekActive, className: 'custom-edge' },
-    { id: 'e6-3', source: '6', target: '3', animated: isMistralActive, className: 'custom-edge' },
-    { id: 'e7-3', source: '7', target: '3', animated: isGeminiActive, className: 'custom-edge' },
-  ], [isProcessing, isResearcherActive, isAnalystActive, isDeepSeekActive, isDeepSeekFailed, isMistralActive, isMistralFailed, isGeminiActive]);
+const STATE_LABEL: Record<StageState, string> = {
+  pending: 'Waiting',
+  active: 'In progress',
+  done: 'Done',
+  failed: 'Failed',
+};
+
+const detectModel = (text: string | null): string | null => {
+  const t = (text || '').toLowerCase();
+  return MODELS.find((m) => t.includes(m.id))?.id ?? null;
+};
+
+const PipelineGraph: React.FC<PipelineGraphProps> = ({ logs, runState }) => {
+  const chainLabelId = useId();
+  const { stages, models, tokens, cached } = useMemo(() => {
+    const seen = new Set(logs.map((l) => l.action));
+    const started = logs.length > 0 || runState === 'running';
+    const crewStarted = seen.has('Executing Crew') || seen.has('LLM Routing') || seen.has('Cache Hit');
+    const validating = seen.has('Validation');
+    const saved = seen.has('Saved');
+
+    const states: StageState[] = [
+      started ? (logs.length > 0 ? 'done' : 'active') : 'pending',
+      validating ? 'done' : crewStarted ? 'active' : 'pending',
+      saved ? 'done' : validating ? 'active' : 'pending',
+      saved ? 'done' : 'pending',
+    ];
+
+    // A failed run marks the stage it was in (or the first unfinished one) as failed.
+    if (runState === 'failed') {
+      const idx = states.findIndex((s) => s === 'active');
+      const target = idx !== -1 ? idx : states.findIndex((s) => s !== 'done');
+      if (target !== -1) states[target] = 'failed';
+    } else if (runState !== 'running') {
+      // Nothing is "in progress" once the run has stopped.
+      for (let i = 0; i < states.length; i++) if (states[i] === 'active') states[i] = 'pending';
+    }
+
+    // Model chain: every engine that was routed to before the latest one failed.
+    const routed = logs
+      .filter((l) => l.action === 'LLM Routing')
+      .map((l) => detectModel(l.thought_process))
+      .filter((m): m is string => m !== null);
+    const current = routed[routed.length - 1];
+    const modelStates: Record<string, ModelState> = {};
+    for (const m of MODELS) {
+      const last = routed.lastIndexOf(m.id);
+      if (last === -1) modelStates[m.id] = 'idle';
+      else if (m.id !== current) modelStates[m.id] = 'failed';
+      else if (validating || runState === 'done') modelStates[m.id] = 'used';
+      else if (runState === 'failed') modelStates[m.id] = 'failed';
+      else if (runState === 'running') modelStates[m.id] = 'active';
+      else modelStates[m.id] = 'used';
+    }
+
+    const costLog = logs.find((l) => l.action === 'LLMOps Cost Report');
+    const tokenMatch = costLog?.thought_process?.match(/consumed:\s*([\d,]+)/i);
+
+    return {
+      stages: states,
+      models: modelStates,
+      tokens: tokenMatch ? Number(tokenMatch[1].replace(/,/g, '')) : null,
+      cached: seen.has('Cache Hit'),
+    };
+  }, [logs, runState]);
 
   return (
-    <div style={{ height: '300px', width: '100%' }}>
-      <ReactFlow nodes={nodes} edges={edges} fitView className="bg-transparent">
-        <Background color="#2a2a3a" gap={16} size={1} />
-        <Controls className="custom-controls" showInteractive={false} showZoom={false} showFitView={false} />
-      </ReactFlow>
+    <div className="pipeline">
+      <ol className="stages" aria-label="Run stages">
+        {STAGES.map((stage, i) => {
+          const state = stages[i];
+          const label = stage.id === 'crew' && cached && state === 'done' ? 'From cache' : STATE_LABEL[state];
+          return (
+            <li key={stage.id} className="stage" data-state={state}>
+              <span className="stage-marker" aria-hidden="true">
+                {state === 'done' ? <Check size={14} /> : state === 'failed' ? <X size={14} /> : i + 1}
+              </span>
+              <p className="stage-name">{stage.name}</p>
+              <p className="stage-desc">{stage.desc}</p>
+              <p className="stage-state">
+                <span className="visually-hidden">Status: </span>
+                {label}
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className="models">
+        <span className="models-label" id={chainLabelId}>
+          Model fallback
+        </span>
+        <ol className="model-chain" aria-labelledby={chainLabelId}>
+          {MODELS.map((model, i) => {
+            const state = models[model.id];
+            return (
+              <li key={model.id}>
+                {i > 0 && <ChevronRight size={14} className="chain-arrow" aria-hidden="true" />}
+                <span className="model" data-state={state}>
+                  <span className="model-tier" aria-hidden="true">
+                    {model.tier}
+                  </span>
+                  <span className="model-name">{model.name}</span>
+                  {state === 'active' && <span className="model-note">running</span>}
+                  {state === 'failed' && <span className="model-note">failed</span>}
+                  {state === 'used' && <Check size={12} aria-label="used" />}
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+        {tokens !== null && (
+          <span className="models-meta tabular">{tokens.toLocaleString()} tokens</span>
+        )}
+      </div>
     </div>
   );
 };

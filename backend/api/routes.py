@@ -33,10 +33,7 @@ async def get_llm_status():
 # --- DECODE JWT TO GET REAL USER ID ---
 async def get_current_user_id(request: Request) -> str:
     auth_header = request.headers.get("Authorization")
-    
-    # DEBUG LOG: This will show us exactly what the frontend is sending
-    logger.info(f"Received Auth Header: {auth_header}")
-    
+
     if not auth_header or not auth_header.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="Not authenticated")
     
