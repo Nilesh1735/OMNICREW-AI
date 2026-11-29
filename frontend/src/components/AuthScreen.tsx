@@ -1,243 +1,121 @@
-import React, { useState } from 'react';
-import { ArrowUpRight, CircleAlert, LoaderCircle } from 'lucide-react';
-import { PasswordInput } from './PasswordInput';
-import PipelineGraph from './PipelineGraph';
+import React, { useCallback, useState } from 'react';
+import {
+  Activity,
+  ArrowRight,
+  ArrowUpRight,
+  Braces,
+  Database,
+  Repeat,
+  Search,
+  ShieldCheck,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react';
+import AuthDialog, { type AuthMode } from './AuthDialog';
+import HeroPreview from './HeroPreview';
 import ThemeToggle from './ThemeToggle';
 import { Brand } from './AppHeader';
-import { useAuth } from '../context/AuthContext';
-import { useToast } from '../context/ToastContext';
-import { API_BASE_URL, REPO_URL } from '../config';
-import type { AgentLog } from '../types';
+import { REPO_URL } from '../config';
 
-type Mode = 'login' | 'signup';
-
-const STEPS = [
+const STEPS: { icon: LucideIcon; title: string; body: string }[] = [
   {
+    icon: Search,
     title: 'Research',
     body: 'The researcher searches for relevant pages and reads them. Pages that only render with JavaScript are fetched through Jina Reader.',
   },
   {
+    icon: Braces,
     title: 'Extract',
     body: 'The analyst turns the page text into a JSON record with the fields your request implies, such as founders, pricing or a contact email.',
   },
   {
+    icon: ShieldCheck,
     title: 'Validate and save',
     body: 'The manager checks the output against the schema. Valid records are saved to your workspace and show up on the dashboard.',
   },
 ];
 
-const FEATURES = [
+const FEATURES: { icon: LucideIcon; title: string; body: string }[] = [
   {
+    icon: Repeat,
     title: 'Model fallback',
     body: 'Runs start on DeepSeek. If a provider errors or rate-limits, the crew is rebuilt on Mistral, then on Gemini.',
   },
   {
+    icon: Zap,
     title: 'Cached repeats',
-    body: 'Sending the same request again within an hour returns the cached result instead of calling a model.',
+    body: 'The same request within an hour returns the cached result instead of calling a model again.',
   },
   {
+    icon: Database,
     title: 'Flexible records',
     body: 'Fields live in a JSON payload, so a company lookup and a research-paper lookup can share one table.',
   },
   {
+    icon: Activity,
     title: 'Live trace',
-    body: 'Each agent step streams to the dashboard while the run is in progress. Finished records export to CSV.',
+    body: 'Every agent step streams to the dashboard while the run is in progress. Finished records export to CSV.',
   },
 ];
 
-// Sample events that drive the real pipeline component in the preview below.
-const PREVIEW_LOGS: AgentLog[] = [
-  { agent_name: 'System', action: 'Executing Crew', thought_process: null },
-  { agent_name: 'System', action: 'LLM Routing', thought_process: 'Engaging AI engine: DeepSeek' },
-  { agent_name: 'System', action: 'LLM Fallback', thought_process: null },
-  { agent_name: 'System', action: 'LLM Routing', thought_process: 'Engaging AI engine: Mistral AI' },
-];
+const IconTile: React.FC<{ icon: LucideIcon }> = ({ icon: Icon }) => (
+  <span className="icon-tile" aria-hidden="true">
+    <Icon size={18} />
+  </span>
+);
 
 const AuthScreen: React.FC = () => {
-  const { login } = useAuth();
-  const { showToast } = useToast();
-
-  const [mode, setMode] = useState<Mode>('login');
-  const [username, setUsername] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-
-  const isLogin = mode === 'login';
-
-  const switchMode = (next: Mode) => {
-    setMode(next);
-    setErrorMessage(null);
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMessage(null);
-    setIsLoading(true);
-
-    const endpoint = `${API_BASE_URL}/api/auth/${isLogin ? 'login' : 'signup'}`;
-    const payload = isLogin ? { login_id: email, password } : { username, email, password };
-
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Authentication failed.');
-
-      if (isLogin) {
-        login(data.token);
-      } else {
-        showToast('Account created. Sign in to continue.', 'success');
-        setMode('login');
-        setPassword('');
-        setUsername('');
-      }
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Authentication failed.';
-      setErrorMessage(
-        message === 'Failed to fetch' ? `Can't reach the server at ${API_BASE_URL}. Is the backend running?` : message,
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const submitLabel = isLoading
-    ? isLogin
-      ? 'Signing in…'
-      : 'Creating account…'
-    : isLogin
-      ? 'Sign in'
-      : 'Create account';
+  const [authMode, setAuthMode] = useState<AuthMode | null>(null);
+  const closeAuth = useCallback(() => setAuthMode(null), []);
 
   return (
     <div className="shell">
-      <a className="skip-link" href="#auth">
-        Skip to sign in
+      <a className="skip-link" href="#main">
+        Skip to content
       </a>
 
       <header className="app-header">
         <div className="container app-header-inner">
           <Brand />
           <div className="header-actions">
-            <a className="btn btn-ghost" href={REPO_URL} target="_blank" rel="noopener noreferrer">
+            <a className="btn btn-ghost hide-sm" href={REPO_URL} target="_blank" rel="noopener noreferrer">
               GitHub
               <ArrowUpRight size={14} aria-hidden="true" />
             </a>
             <ThemeToggle />
+            <button type="button" className="btn btn-secondary" onClick={() => setAuthMode('login')}>
+              Sign in
+            </button>
           </div>
         </div>
       </header>
 
-      <main>
-        <div className="container hero">
-          <div>
-            <p className="eyebrow rise">Multi-agent web extraction</p>
-            <h1 className="display rise rise-1">
-              Ask for data in plain English. <span className="display-muted">Get back structured records.</span>
+      <main id="main">
+        <section className="hero" aria-labelledby="hero-title">
+          <div className="container hero-copy">
+            <h1 id="hero-title" className="display rise">
+              Ask for data in plain English.{' '}
+              <span className="display-muted">Get back structured records.</span>
             </h1>
-            <p className="lead rise rise-2">
-              OmniCrew sends a small crew of agents to the web. A researcher finds and reads the pages, an analyst
-              pulls out the fields you asked for, and a manager checks the result before it is saved.
+            <p className="lead rise rise-1">
+              A crew of AI agents researches the web, extracts the fields you ask for and validates every record
+              before it is saved.
             </p>
-            <dl className="facts rise rise-3">
-              <div>
-                <dt>Agents</dt>
-                <dd>CrewAI</dd>
-              </div>
-              <div>
-                <dt>Models</dt>
-                <dd>DeepSeek, Mistral, Gemini</dd>
-              </div>
-              <div>
-                <dt>Backend</dt>
-                <dd>FastAPI, Redis, MySQL</dd>
-              </div>
-            </dl>
-          </div>
-
-          <section id="auth" className="panel auth-panel rise rise-2" aria-labelledby="auth-title">
-            <h2 id="auth-title" className="auth-title">
-              {isLogin ? 'Sign in to OmniCrew' : 'Create your account'}
-            </h2>
-            <p className="auth-sub">
-              {isLogin ? 'Pick up where your last run left off.' : 'Your runs and records stay in your own workspace.'}
-            </p>
-
-            <div className="segmented" role="group" aria-label="Account">
-              <button type="button" aria-pressed={isLogin} onClick={() => switchMode('login')}>
-                Sign in
+            <div className="hero-actions rise rise-2">
+              <button type="button" className="btn btn-primary btn-xl" onClick={() => setAuthMode('signup')}>
+                Get started
+                <ArrowRight size={16} aria-hidden="true" />
               </button>
-              <button type="button" aria-pressed={!isLogin} onClick={() => switchMode('signup')}>
-                Create account
-              </button>
+              <a className="btn btn-secondary btn-xl" href={REPO_URL} target="_blank" rel="noopener noreferrer">
+                View on GitHub
+                <ArrowUpRight size={16} aria-hidden="true" />
+              </a>
             </div>
-
-            <form onSubmit={handleSubmit} className="form">
-              {errorMessage && (
-                <div className="notice notice-error" role="alert">
-                  <CircleAlert size={15} aria-hidden="true" />
-                  <span>{errorMessage}</span>
-                </div>
-              )}
-
-              {!isLogin && (
-                <div className="field">
-                  <label className="field-label" htmlFor="auth-username">
-                    Username
-                  </label>
-                  <input
-                    id="auth-username"
-                    className="input"
-                    type="text"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    autoComplete="username"
-                    required
-                  />
-                </div>
-              )}
-
-              <div className="field">
-                <label className="field-label" htmlFor="auth-email">
-                  {isLogin ? 'Email or username' : 'Email'}
-                </label>
-                <input
-                  id="auth-email"
-                  className="input"
-                  type={isLogin ? 'text' : 'email'}
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoComplete={isLogin ? 'username' : 'email'}
-                  placeholder="you@company.com"
-                  required
-                />
-              </div>
-
-              <div className="field">
-                <label className="field-label" htmlFor="auth-password">
-                  Password
-                </label>
-                <PasswordInput
-                  id="auth-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete={isLogin ? 'current-password' : 'new-password'}
-                  required
-                />
-              </div>
-
-              <button type="submit" className="btn btn-primary btn-lg btn-block" disabled={isLoading}>
-                {isLoading && <LoaderCircle size={16} className="spin" aria-hidden="true" />}
-                {submitLabel}
-              </button>
-            </form>
-          </section>
-        </div>
+          </div>
+          <div className="container rise rise-3">
+            <HeroPreview />
+          </div>
+        </section>
 
         <section className="container section" aria-labelledby="how-title">
           <div className="section-head">
@@ -246,27 +124,10 @@ const AuthScreen: React.FC = () => {
             </h2>
             <p className="section-lead">One request, three agents, one validated record.</p>
           </div>
-
-          <figure className="panel preview">
-            <div className="panel-head">
-              <span className="panel-title">Pipeline</span>
-              <span className="status" data-state="running">
-                <span className="status-dot" aria-hidden="true" />
-                Running
-              </span>
-            </div>
-            <PipelineGraph logs={PREVIEW_LOGS} runState="running" />
-            <figcaption className="preview-caption">
-              Example of the dashboard during a run: DeepSeek failed, so the crew moved on to Mistral.
-            </figcaption>
-          </figure>
-
           <ol className="steps">
-            {STEPS.map((step, i) => (
+            {STEPS.map((step) => (
               <li key={step.title} className="step">
-                <span className="step-index" aria-hidden="true">
-                  {String(i + 1).padStart(2, '0')}
-                </span>
+                <IconTile icon={step.icon} />
                 <h3>{step.title}</h3>
                 <p>{step.body}</p>
               </li>
@@ -284,10 +145,24 @@ const AuthScreen: React.FC = () => {
           <div className="features">
             {FEATURES.map((feature) => (
               <div key={feature.title} className="feature">
+                <IconTile icon={feature.icon} />
                 <h3>{feature.title}</h3>
                 <p>{feature.body}</p>
               </div>
             ))}
+          </div>
+        </section>
+
+        <section className="container cta-wrap" aria-labelledby="cta-title">
+          <div className="cta">
+            <h2 id="cta-title" className="section-title">
+              Start your first run
+            </h2>
+            <p className="section-lead">Create an account, describe the data you need and watch the crew work.</p>
+            <button type="button" className="btn btn-primary btn-xl" onClick={() => setAuthMode('signup')}>
+              Get started
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
           </div>
         </section>
       </main>
@@ -297,6 +172,8 @@ const AuthScreen: React.FC = () => {
           <span>OmniCrew AI · Built with CrewAI, FastAPI and React</span>
         </div>
       </footer>
+
+      <AuthDialog mode={authMode} onModeChange={setAuthMode} onClose={closeAuth} />
     </div>
   );
 };
