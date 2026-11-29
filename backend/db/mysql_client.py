@@ -4,7 +4,7 @@ import os
 import logging
 import json
 import hashlib
-from typing import List
+from typing import List, Optional
 from models.schemas import LeadData
 
 logger = logging.getLogger(__name__)
@@ -62,13 +62,8 @@ async def insert_lead(lead: LeadData):
                 data_hash
             ))
 
-def insert_lead_sync(lead: LeadData):
-    """Synchronous insert for background tasks to avoid asyncio loop conflicts."""
-    payload_str = json.dumps(lead.data_payload, sort_keys=True)
-    hash_string = f"{lead.entity_name}:{payload_str}"
-    data_hash = hashlib.md5(hash_string.encode('utf-8')).hexdigest()
-    
-    conn = pymysql.connect(
+def _sync_connection():
+    return pymysql.connect(
         host=os.getenv("MYSQL_HOST", "localhost"),
         port=int(os.getenv("MYSQL_PORT", 3306)),
         user=os.getenv("MYSQL_USER", "root"),
@@ -76,6 +71,28 @@ def insert_lead_sync(lead: LeadData):
         db=os.getenv("MYSQL_DB", "autobrowse_db"),
         autocommit=True
     )
+
+def update_task_sync(task_id: str, status: str, cost_tokens: Optional[int] = None):
+    """Record a run's status (and token usage once known) from the background worker."""
+    conn = _sync_connection()
+    try:
+        with conn.cursor() as cur:
+            if cost_tokens is None:
+                cur.execute("UPDATE tasks SET status = %s WHERE id = %s", (status, task_id))
+            else:
+                cur.execute("UPDATE tasks SET status = %s, cost_tokens = %s WHERE id = %s", (status, cost_tokens, task_id))
+    except Exception as e:
+        logger.warning(f"Could not update status for task {task_id}: {e}")
+    finally:
+        conn.close()
+
+def insert_lead_sync(lead: LeadData):
+    """Synchronous insert for background tasks to avoid asyncio loop conflicts."""
+    payload_str = json.dumps(lead.data_payload, sort_keys=True)
+    hash_string = f"{lead.entity_name}:{payload_str}"
+    data_hash = hashlib.md5(hash_string.encode('utf-8')).hexdigest()
+
+    conn = _sync_connection()
     try:
         with conn.cursor() as cur:
             sql = """

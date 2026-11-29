@@ -1,84 +1,104 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AgentLog } from '../types';
+import { Activity } from 'lucide-react';
+import EmptyState from './EmptyState';
+import type { AgentLog } from '../types';
+import { formatTime, parseServerDate } from '../config';
 
 interface LogViewerProps {
   logs: AgentLog[];
+  isRunning: boolean;
 }
 
-// Typewriter component for streaming text
-const Typewriter: React.FC<{ text: string }> = ({ text }) => {
-  const [displayedText, setDisplayedText] = useState('');
-  const [isTyping, setIsTyping] = useState(true);
+type Tone = 'success' | 'danger' | 'warning' | 'accent' | undefined;
 
-  useEffect(() => {
-    let i = 0;
-    setDisplayedText('');
-    setIsTyping(true);
-    
-    // Only type if there is text
-    if (!text) {
-      setIsTyping(false);
-      return;
-    }
+const TONES: Record<string, Tone> = {
+  Saved: 'success',
+  'Task Completed': 'success',
+  'Task Failed': 'danger',
+  Error: 'danger',
+  'LLM Fallback': 'warning',
+  'Cache Hit': 'accent',
+};
 
-    const interval = setInterval(() => {
-      if (i < text.length) {
-        setDisplayedText(text.substring(0, i + 1));
-        i++;
-      } else {
-        clearInterval(interval);
-        setIsTyping(false);
-      }
-    }, 15); // Typing speed (15ms per char)
+// LangChain callbacks report the run UUID as the agent name; show something readable instead.
+const displayAgent = (name: string) => (/^[0-9a-f-]{20,}$/i.test(name) ? 'Agent' : name);
 
-    return () => clearInterval(interval);
-  }, [text]);
+const CLAMP_AT = 280;
+
+const LogText: React.FC<{ text: string }> = ({ text }) => {
+  const [expanded, setExpanded] = useState(false);
+  const long = text.length > CLAMP_AT;
 
   return (
-    <span>
-      {displayedText}
-      {isTyping && <span className="typewriter-cursor"></span>}
-    </span>
+    <>
+      <p className={`log-text${long && !expanded ? ' is-clamped' : ''}`}>{text}</p>
+      {long && (
+        <button type="button" className="text-button" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </>
   );
 };
 
-const LogViewer: React.FC<LogViewerProps> = ({ logs }) => {
-  const logEndRef = useRef<HTMLDivElement>(null);
+const LogViewer: React.FC<LogViewerProps> = ({ logs, isRunning }) => {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const pinnedToBottom = useRef(true);
 
+  // Follow new entries only while the reader is already at the bottom,
+  // and scroll the panel itself rather than the whole page.
   useEffect(() => {
-    if (logEndRef.current) {
-      logEndRef.current.scrollIntoView({ behavior: "smooth" });
-    }
+    const el = scrollRef.current;
+    if (el && pinnedToBottom.current) el.scrollTop = el.scrollHeight;
   }, [logs]);
 
+  const handleScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    pinnedToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  };
+
+  if (logs.length === 0) {
+    return (
+      <EmptyState icon={Activity} title={isRunning ? 'Waiting for the first step…' : 'No activity yet'}>
+        {isRunning
+          ? 'The crew is starting up. Steps appear here as they happen.'
+          : 'Start a run and each agent step streams in here.'}
+      </EmptyState>
+    );
+  }
+
   return (
-    <div className="log-viewer">
-      <div className="log-list">
-        {logs.length === 0 ? (
-          <p className="empty-state">Waiting for agent activity...</p>
-        ) : (
-          logs.map((log, index) => {
-            // Apply typewriter effect to the thought process of the LATEST log
-            const isLatest = index === logs.length - 1;
-            
-            return (
-              <div key={index} className={`log-entry log-${log.action.toLowerCase().replace(/\s+/g, '')}`}>
-                <span className="log-timestamp">
-                  {new Date(log.timestamp).toLocaleTimeString()}
-                </span>
-                <span className="log-agent">{log.agent_name}</span>
-                <span className="log-action">{log.action}</span>
-                {log.thought_process && (
-                  <p className="log-thought">
-                    {isLatest ? <Typewriter text={log.thought_process} /> : log.thought_process}
-                  </p>
-                )}
+    // Focusable so keyboard users can scroll the log with the arrow keys.
+    <div
+      className="scroll-area"
+      ref={scrollRef}
+      onScroll={handleScroll}
+      tabIndex={0}
+      role="region"
+      aria-label="Activity log"
+    >
+      <ol className="log-list" aria-live="polite" aria-relevant="additions">
+        {logs.map((log, index) => {
+          const time = formatTime(parseServerDate(log.timestamp));
+          return (
+            <li key={index} className="log-item">
+              <time className="log-time" dateTime={log.timestamp}>
+                {time}
+              </time>
+              <div>
+                <div className="log-meta">
+                  <span className="log-agent">{displayAgent(log.agent_name)}</span>
+                  <span className="tag" data-tone={TONES[log.action]}>
+                    {log.action}
+                  </span>
+                </div>
+                {log.thought_process && <LogText text={log.thought_process} />}
               </div>
-            );
-          })
-        )}
-        <div ref={logEndRef} />
-      </div>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 };

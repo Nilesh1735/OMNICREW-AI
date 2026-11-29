@@ -1,37 +1,34 @@
-import { useState, useEffect } from 'react';
-import { LeadData } from '../types';
+import { useCallback, useEffect, useState } from 'react';
+import type { LeadData } from '../types';
+import { API_BASE_URL, authHeaders } from '../config';
 
-// Dynamic API URL for deployment
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
-const API_URL = `${API_BASE_URL}/api/leads`;
+const POLL_MS = 10_000;
 
 export const useLeads = () => {
   const [leads, setLeads] = useState<LeadData[]>([]);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const fetchLeads = async () => {
-      try {
-        const response = await fetch(API_URL, {
-          headers: {
-            'Authorization': `Bearer ${localStorage.getItem('omnicrew_token') || 'no_token'}`
-          }
-        });
-        if (!response.ok) throw new Error('Failed to fetch leads');
-        const data = await response.json();
-        setLeads(data);
-      } catch (error) {
-        console.error(error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    fetchLeads();
-    const interval = setInterval(fetchLeads, 10000);
-
-    return () => clearInterval(interval);
+  const refresh = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/leads`, { headers: authHeaders() });
+      if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+      const data = await response.json();
+      setLeads(Array.isArray(data) ? data : []);
+      setError(null);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Unknown error.';
+      setError(message === 'Failed to fetch' ? `Can't reach the server at ${API_BASE_URL}.` : message);
+    } finally {
+      setIsLoading(false);
+    }
   }, []);
 
-  return { leads, isLoading };
+  useEffect(() => {
+    refresh();
+    const interval = window.setInterval(refresh, POLL_MS);
+    return () => window.clearInterval(interval);
+  }, [refresh]);
+
+  return { leads, isLoading, error, refresh };
 };

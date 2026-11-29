@@ -2,10 +2,7 @@ import { LeadData } from '../types';
 
 // Added filename parameter to match the call in LeadTable.tsx
 export const exportToCSV = (leads: LeadData[], filename: string = `omnicrew_extraction_${Date.now()}.csv`) => {
-  if (!leads || leads.length === 0) {
-    alert('No data available to export.');
-    return;
-  }
+  if (!leads || leads.length === 0) return;
 
   // 1. Extract all unique keys from data_payload across all leads
   const dynamicKeys = new Set<string>();
@@ -33,7 +30,7 @@ export const exportToCSV = (leads: LeadData[], filename: string = `omnicrew_extr
     row.push(escapeCSVValue(lead.entity_name));
     row.push(escapeCSVValue(lead.classification));
     row.push(escapeCSVValue(lead.source_url));
-    row.push(escapeCSVValue(new Date(lead.extracted_at).toLocaleString()));
+    row.push(escapeCSVValue(lead.extracted_at ? new Date(lead.extracted_at).toLocaleString() : ''));
     
     return row.join(',');
   });
@@ -52,8 +49,8 @@ export const exportToCSV = (leads: LeadData[], filename: string = `omnicrew_extr
 };
 
 // Helper to escape commas, quotes, and newlines for CSV format
-const escapeCSVValue = (value: any): string => {
-  const strValue = String(value);
+const escapeCSVValue = (value: unknown): string => {
+  const strValue = typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value);
   if (strValue.includes(',') || strValue.includes('"') || strValue.includes('\n')) {
     return `"${strValue.replace(/"/g, '""')}"`;
   }

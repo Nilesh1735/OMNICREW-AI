@@ -1,4 +1,5 @@
 import React, { ReactNode } from 'react';
+import { RotateCw } from 'lucide-react';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -9,12 +10,9 @@ interface ErrorBoundaryState {
 }
 
 class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  constructor(props: ErrorBoundaryProps) {
-    super(props);
-    this.state = { hasError: false };
-  }
+  state: ErrorBoundaryState = { hasError: false };
 
-  static getDerivedStateFromError(_: Error): ErrorBoundaryState {
+  static getDerivedStateFromError(): ErrorBoundaryState {
     return { hasError: true };
   }
 
@@ -23,28 +21,29 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 
   handleReload = () => {
-    this.setState({ hasError: false });
     window.location.reload();
   };
 
   render() {
-    if (this.state.hasError) {
-      return (
-        <div className="error-boundary-ui">
-          <div className="error-boundary-card">
-            <h2>System Error</h2>
-            <p>
-              The application encountered an unexpected error. You can try reloading the application.
-            </p>
-            <button onClick={this.handleReload} className="start-btn auth-submit-btn">
-              Reload Application
+    if (!this.state.hasError) return this.props.children;
+
+    return (
+      <main className="center-screen">
+        <div className="panel card-narrow" role="alert">
+          <h1>Something went wrong</h1>
+          <p>The page hit an unexpected error. Reloading usually fixes it. Your saved results are not affected.</p>
+          <div className="card-actions">
+            <button type="button" onClick={this.handleReload} className="btn btn-primary">
+              <RotateCw size={15} aria-hidden="true" />
+              Reload
             </button>
+            <a href="/" className="btn btn-secondary">
+              Go to dashboard
+            </a>
           </div>
         </div>
-      );
-    }
-
-    return this.props.children;
+      </main>
+    );
   }
 }
 

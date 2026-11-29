@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, ReactNode } from 'react';
+import { TOKEN_KEY } from '../config';
 
 interface AuthContextType {
   isAuthenticated: boolean;
@@ -9,27 +10,20 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
-
-  useEffect(() => {
-    // Check if token exists on initial load (e.g., page refresh)
-    const token = localStorage.getItem('omnicrew_token');
-    if (token) {
-      setIsAuthenticated(true);
-    }
-  }, []);
+  // Read the token synchronously so a signed-in refresh never flashes the landing page.
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => Boolean(localStorage.getItem(TOKEN_KEY)));
 
   const login = (token?: string) => {
     // Only set the token if it's passed in. AuthScreen handles setting it to localStorage.
     if (token) {
-      localStorage.setItem('omnicrew_token', token);
+      localStorage.setItem(TOKEN_KEY, token);
     }
     setIsAuthenticated(true);
   };
 
   const logout = () => {
     // ONLY remove the token, keep the user record so they can log in again
-    localStorage.removeItem('omnicrew_token');
+    localStorage.removeItem(TOKEN_KEY);
     setIsAuthenticated(false);
   };
 
